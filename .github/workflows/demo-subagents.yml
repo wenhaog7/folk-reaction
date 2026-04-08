@@ -1,0 +1,306 @@
+name: Demo Subagents
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to post aggregation result"
+        required: true
+        type: string
+      min_delay:
+        description: "Minimum simulated runtime seconds"
+        required: false
+        default: "30"
+        type: string
+      max_delay:
+        description: "Maximum simulated runtime seconds"
+        required: false
+        default: "60"
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  checks: write
+  statuses: write
+
+jobs:
+  release_safety:
+    name: Release Safety Agent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Simulate runtime
+        shell: bash
+        env:
+          MIN_DELAY: ${{ github.event.inputs.min_delay || '30' }}
+          MAX_DELAY: ${{ github.event.inputs.max_delay || '60' }}
+        run: |
+          min="${MIN_DELAY}"
+          max="${MAX_DELAY}"
+          if [ "$min" -gt "$max" ]; then
+            min=30
+            max=60
+          fi
+          delay=$(( min + RANDOM % (max - min + 1) ))
+          echo "Simulated runtime: ${delay}s"
+          sleep "$delay"
+
+      - name: Publish result to job summary
+        shell: bash
+        run: |
+          echo "## Release Safety Agent" >> "$GITHUB_STEP_SUMMARY"
+          cat demo-results/release_safety.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set verdict
+        run: exit 1
+
+      - name: Maybe post aggregation comment
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = Number(process.env.PR_NUMBER || "");
+            if (!prNumber) {
+              core.info("No pr_number input; skip aggregation comment.");
+              return;
+            }
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runId = context.runId;
+            const expectedJobs = new Set([
+              "Release Safety Agent",
+              "Shift-Left Testing Agent",
+              "UAT Agent"
+            ]);
+
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100
+            });
+
+            const tracked = jobs.filter((job) => expectedJobs.has(job.name));
+            const allCompleted =
+              tracked.length === expectedJobs.size &&
+              tracked.every((job) => job.status === "completed");
+            if (!allCompleted) {
+              core.info("Not all subagent jobs completed yet; skip.");
+              return;
+            }
+
+            const marker = `<!-- demo-aggregation:${runId}:${prNumber} -->`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
+            if (comments.some((comment) => (comment.body || "").includes(marker))) {
+              core.info("Aggregation comment already exists for this run.");
+              return;
+            }
+
+            const body = fs.readFileSync("demo-results/aggregation.md", "utf8");
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: prNumber,
+              body: `${marker}\n${body}`
+            });
+
+  shift_left:
+    name: Shift-Left Testing Agent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Simulate runtime
+        shell: bash
+        env:
+          MIN_DELAY: ${{ github.event.inputs.min_delay || '30' }}
+          MAX_DELAY: ${{ github.event.inputs.max_delay || '60' }}
+        run: |
+          min="${MIN_DELAY}"
+          max="${MAX_DELAY}"
+          if [ "$min" -gt "$max" ]; then
+            min=30
+            max=60
+          fi
+          delay=$(( min + RANDOM % (max - min + 1) ))
+          echo "Simulated runtime: ${delay}s"
+          sleep "$delay"
+
+      - name: Publish result to job summary
+        shell: bash
+        run: |
+          echo "## Shift-Left Testing Agent" >> "$GITHUB_STEP_SUMMARY"
+          cat demo-results/shift_left.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set verdict
+        run: exit 1
+
+      - name: Maybe post aggregation comment
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = Number(process.env.PR_NUMBER || "");
+            if (!prNumber) {
+              core.info("No pr_number input; skip aggregation comment.");
+              return;
+            }
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runId = context.runId;
+            const expectedJobs = new Set([
+              "Release Safety Agent",
+              "Shift-Left Testing Agent",
+              "UAT Agent"
+            ]);
+
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100
+            });
+
+            const tracked = jobs.filter((job) => expectedJobs.has(job.name));
+            const allCompleted =
+              tracked.length === expectedJobs.size &&
+              tracked.every((job) => job.status === "completed");
+            if (!allCompleted) {
+              core.info("Not all subagent jobs completed yet; skip.");
+              return;
+            }
+
+            const marker = `<!-- demo-aggregation:${runId}:${prNumber} -->`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
+            if (comments.some((comment) => (comment.body || "").includes(marker))) {
+              core.info("Aggregation comment already exists for this run.");
+              return;
+            }
+
+            const body = fs.readFileSync("demo-results/aggregation.md", "utf8");
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: prNumber,
+              body: `${marker}\n${body}`
+            });
+
+  uat:
+    name: UAT Agent
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Simulate runtime
+        shell: bash
+        env:
+          MIN_DELAY: ${{ github.event.inputs.min_delay || '30' }}
+          MAX_DELAY: ${{ github.event.inputs.max_delay || '60' }}
+        run: |
+          min="${MIN_DELAY}"
+          max="${MAX_DELAY}"
+          if [ "$min" -gt "$max" ]; then
+            min=30
+            max=60
+          fi
+          delay=$(( min + RANDOM % (max - min + 1) ))
+          echo "Simulated runtime: ${delay}s"
+          sleep "$delay"
+
+      - name: Publish result to job summary
+        shell: bash
+        run: |
+          echo "## UAT Agent" >> "$GITHUB_STEP_SUMMARY"
+          cat demo-results/uat.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set verdict
+        run: exit 1
+
+      - name: Maybe post aggregation comment
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = Number(process.env.PR_NUMBER || "");
+            if (!prNumber) {
+              core.info("No pr_number input; skip aggregation comment.");
+              return;
+            }
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runId = context.runId;
+            const expectedJobs = new Set([
+              "Release Safety Agent",
+              "Shift-Left Testing Agent",
+              "UAT Agent"
+            ]);
+
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100
+            });
+
+            const tracked = jobs.filter((job) => expectedJobs.has(job.name));
+            const allCompleted =
+              tracked.length === expectedJobs.size &&
+              tracked.every((job) => job.status === "completed");
+            if (!allCompleted) {
+              core.info("Not all subagent jobs completed yet; skip.");
+              return;
+            }
+
+            const marker = `<!-- demo-aggregation:${runId}:${prNumber} -->`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
+            if (comments.some((comment) => (comment.body || "").includes(marker))) {
+              core.info("Aggregation comment already exists for this run.");
+              return;
+            }
+
+            const body = fs.readFileSync("demo-results/aggregation.md", "utf8");
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: prNumber,
+              body: `${marker}\n${body}`
+            });
